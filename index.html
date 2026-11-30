@@ -644,13 +644,27 @@ main{position:relative;z-index:0;isolation:isolate}
 .eq svg{width:28px;height:28px}
 .eq[aria-pressed="true"]{border-color:var(--c);background:color-mix(in srgb,var(--c) 14%,var(--bg))}
 .cprev{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
-.swakeat{display:flex;align-items:center;gap:12px;max-width:320px;margin:0 auto 10px;padding:10px 16px 10px 12px;border-radius:18px;text-align:left;
+.swakeat{display:flex;align-items:center;gap:12px;max-width:340px;margin:0 auto 10px;padding:10px 12px 10px 12px;border-radius:18px;text-align:left;
   background:color-mix(in srgb,var(--sleep) 14%,var(--bg));border:1px solid color-mix(in srgb,var(--sleep) 30%,transparent)}
 .swa-ic{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--sleep) 25%,transparent);color:var(--sleep)}
 .swa-ic svg{width:22px;height:22px}
 .swa-txt{display:flex;flex-direction:column;line-height:1.2;min-width:0}
 .swa-txt small{color:var(--muted);font-size:.8rem}
 .swa-txt b{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:800;font-size:2rem;line-height:1.05;color:var(--sleep);font-variant-numeric:tabular-nums}
+.swakeat{cursor:pointer;-webkit-user-select:none;user-select:none;position:relative;transition:transform .2s cubic-bezier(.25,1,.5,1),background-color .3s}
+.swakeat:active{transform:scale(.98)}
+.swakeat:focus-visible{outline:3px solid var(--sleep);outline-offset:2px}
+.swa-txt{flex:1}
+.swa-l{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.swa-alarm{-webkit-appearance:none;appearance:none;display:inline-block;width:auto;min-width:4.6em;margin:0;padding:1px 8px;border:0;border-radius:9px;line-height:1.3;
+  background:color-mix(in srgb,var(--sleep) 22%,transparent);color:var(--sleep);font-family:inherit;font-weight:700;text-align:center;cursor:pointer}
+.swa-alarm::-webkit-calendar-picker-indicator{display:none}
+.swa-alarm::-webkit-date-and-time-value{text-align:center;margin:0}
+.swa-dots{flex:none;align-self:center;display:flex;flex-direction:column;gap:4px;margin-left:2px}
+.swa-dots i{width:6px;height:6px;border-radius:3px;background:color-mix(in srgb,var(--sleep) 30%,transparent);transition:background-color .3s,height .3s}
+.swa-dots i:first-child,.swakeat.alarm .swa-dots i:last-child{height:14px;background:var(--sleep)}
+.swakeat.alarm .swa-dots i:first-child{height:6px;background:color-mix(in srgb,var(--sleep) 30%,transparent)}
+.swakeat .swap{animation:textSwap .45s cubic-bezier(.25,1,.5,1)}
 </style>
 </head>
 <body>
@@ -797,9 +811,10 @@ main{position:relative;z-index:0;isolation:isolate}
         <b id="sBigT">Start sleep</b>
         <small id="sBigS">Tap when you go to bed</small>
       </button>
-      <div class="swakeat" id="sWakeAt">
+      <div class="swakeat" id="sWakeAt" role="button" tabindex="0" aria-label="Switch between 8 hours and your alarm">
         <span class="swa-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.2 2.2M4.5 4.5l3 -2.2M19.5 4.5l-3-2.2M6.5 19.5L5 21.5M17.5 19.5L19 21.5"/></svg></span>
-        <span class="swa-txt"><small id="sWakeLbl">Go to sleep now and wake up at</small><b id="sWakeTime">--:--</b><small id="sWakeSub">to get 8 hours of sleep</small></span>
+        <span class="swa-txt"><small class="swa-l"><span id="sWakeLbl">Go to sleep now and wake up at</span><input type="time" id="sAlarm" class="swa-alarm" aria-label="Alarm time" hidden></small><b id="sWakeTime">--:--</b><small id="sWakeSub">to get 8 hours of sleep</small></span>
+        <span class="swa-dots" aria-hidden="true"><i></i><i></i></span>
       </div>
       <p class="slabel" id="sBigMsg"></p>
       <div class="sbig-links">
@@ -1067,7 +1082,7 @@ function showTab(t){
     document.getElementById("wUndo").hidden = true;
   }
   if (t === "weights") renderExercises();
-  if (t === "body") renderBody();
+  if (t === "body"){ applyBwAuto(); renderBody(); }
   if (t === "cardio") renderCardio();
   if (t === "sleep") openSleep();
   window.scrollTo(0,0);
@@ -1780,7 +1795,23 @@ function openDetail(id){
 /* ================= body weight ================= */
 const BKEY = "gymlog.body.v1";
 let bw = store(BKEY, {});           // { "2026-10-31": { m:{kg,t}, n:{kg,t} } }
-let bwKind = new Date().getHours() < 15 ? "m" : "n";
+// Smart default:
+//   4 AM–noon  -> this morning's weigh-in
+//   noon–6 PM  -> morning if you haven't logged it yet today, otherwise tonight's max
+//   6 PM–4 AM  -> tonight's max (after midnight it still counts as the night before)
+function bwAuto(){
+  const d = new Date(), h = d.getHours();
+  if (h < 4) return { kind: "n", date: iso(addDays(d, -1)) };
+  if (h < 12) return { kind: "m", date: iso(d) };
+  if (h < 18){
+    let hasMorning = false;
+    try { hasMorning = !!(bw[iso(d)] && bw[iso(d)].m); } catch(e){}
+    return { kind: hasMorning ? "n" : "m", date: iso(d) };
+  }
+  return { kind: "n", date: iso(d) };
+}
+const bodyDay = () => bwAuto().date;
+let bwKind = bwAuto().kind, bwTouched = 0;
 let bwRange = 30;
 const KIND = { m: "morning", n: "night max" };
 const r1 = n => Math.round(n*10)/10;
@@ -1801,7 +1832,13 @@ function usualMorning(){
 function lastOf(k){ const s = series(k); return s.length ? s[s.length-1].kg : null; }
 
 const bwDate = document.getElementById("bwDate"), bwVal = document.getElementById("bwVal");
-bwDate.value = iso(new Date());
+bwDate.value = bwAuto().date;
+function applyBwAuto(force){
+  if (!force && Date.now() - bwTouched < 10 * 60000) return;      // you changed it yourself a moment ago: leave it
+  const a = bwAuto();
+  bwKind = a.kind; bwDate.value = a.date;
+  document.querySelectorAll("#bwKind button").forEach(x => x.setAttribute("aria-selected", x.dataset.k === bwKind));
+}
 
 function fillBwValue(){
   const day = bw[bwDate.value] || {};
@@ -1810,13 +1847,21 @@ function fillBwValue(){
   document.getElementById("bwSave").textContent = `${day[bwKind] ? "Update" : "Save"} ${KIND[bwKind]} weight`;
 }
 function renderBwHint(){
-  const u = usualMorning();
-  document.getElementById("bwHint").textContent = bwKind === "m"
+  const u = usualMorning(), d = bwDate.value, now = new Date();
+  let when = "";
+  if (d && d !== iso(now)){
+    const dd = parse(d), name = `${DOW[dd.getDay()]} ${dd.getDate()} ${MONTHS[dd.getMonth()]}`;
+    when = d === iso(addDays(now, -1)) && now.getHours() < 4 && bwKind === "n"
+      ? `It’s after midnight, so this counts as last night (${name}). `
+      : `Saving for ${name}. `;
+  }
+  document.getElementById("bwHint").textContent = when + (bwKind === "m"
     ? (u != null ? `You usually weigh in around ${hhmm(u)}. Keeping it close to that time, after the bathroom and before eating, keeps your trend accurate.`
                  : "Weigh in at the same time every morning, after the bathroom and before eating or drinking. That keeps your trend accurate.")
-    : "Your heaviest weight of the day, right before bed.";
+    : "Your heaviest weight of the day, right before bed.");
 }
-document.querySelectorAll("#bwKind button").forEach(b => b.addEventListener("click", () => {
+document.querySelectorAll("#bwKind button").forEach(b => b.addEventListener("click", ev => {
+  if (ev.isTrusted) bwTouched = Date.now();
   bwKind = b.dataset.k;
   document.querySelectorAll("#bwKind button").forEach(x => x.setAttribute("aria-selected", x === b));
   renderBwHint(); fillBwValue();
@@ -1826,7 +1871,7 @@ document.querySelectorAll(".bwstep button").forEach(b => b.addEventListener("cli
   const v = parseFloat(bwVal.value) || 0;
   bwVal.value = kg1(Math.max(0, v + 0.1 * Number(b.dataset.d)));
 }));
-bwDate.addEventListener("change", fillBwValue);
+bwDate.addEventListener("change", () => { bwTouched = Date.now(); renderBwHint(); fillBwValue(); });
 document.getElementById("bwSave").addEventListener("click", () => {
   const v = parseFloat(bwVal.value), toast = document.getElementById("bwToast");
   if (!bwDate.value || isNaN(v) || v <= 0){ toast.textContent = "Enter your weight in kg first."; return; }
@@ -1835,7 +1880,8 @@ document.getElementById("bwSave").addEventListener("click", () => {
   const usual = usualMorning();
   (bw[bwDate.value] = bw[bwDate.value] || {})[bwKind] = { kg: r1(v), t: today ? mins : null };
   saveAll();
-  let msg = `Saved ${kg1(v)} kg as your ${KIND[bwKind]} weight.`;
+  const sd = parse(bwDate.value);
+  let msg = `Saved ${kg1(v)} kg as your ${KIND[bwKind]} weight${today ? "" : ` for ${DOW[sd.getDay()]} ${sd.getDate()} ${MONTHS[sd.getMonth()]}`}.`;
   if (bwKind === "m" && today && usual != null && Math.abs(mins - usual) > 90)
     msg += ` That’s ${mins > usual ? "later" : "earlier"} than usual (around ${hhmm(usual)}), so it may read a bit ${mins > usual ? "high" : "low"}.`;
   renderBody();
@@ -1919,7 +1965,7 @@ function pickBwAt(clientX){
 
 function renderBody(){
   renderBwHint(); fillBwValue();
-  const today = iso(new Date()), td = bw[today] || {};
+  const today = iso(new Date()), td = bw[bodyDay()] || {};
   const gap = td.m && td.n ? td.n.kg - td.m.kg : null;
   document.getElementById("bwToday").innerHTML = `
     <div><div class="cond">${td.m ? kg1(td.m.kg) : "–"}</div><p>Morning${td.m && td.m.t != null ? ` at ${hhmm(td.m.t)}` : ""}</p></div>
@@ -1957,6 +2003,9 @@ function renderBody(){
   })));
 }
 document.querySelector(`#bwKind button[data-k="${bwKind}"]`).click();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && tab === "body" && !currentDetail && document.activeElement !== bwVal){ applyBwAuto(); renderBody(); }
+});
 
 /* ================= sleep ================= */
 const MOON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>`;
@@ -1965,6 +2014,48 @@ const SUN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 const sActive = () => (lifts.__sleepRun || []).filter(x => !x.end).sort((a, b) => a.start.localeCompare(b.start)).pop();
 const minsTxt = m => m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${pad(m % 60)}m`;
 let bigState = null;
+// the card under the button: "wake up at X for 8 hours" or "sleep now until your alarm = Y hours"
+let wakeMode = (() => { try { return localStorage.getItem("gymlog.wakemode") === "alarm" ? "alarm" : "8h"; } catch(e){ return "8h"; } })();
+let alarmTime = (() => { try { return /^\d\d:\d\d$/.test(localStorage.getItem("gymlog.alarm")) ? localStorage.getItem("gymlog.alarm") : "07:40"; } catch(e){ return "07:40"; } })();
+function nextAt(base, hhmmStr){
+  const [h, m] = hhmmStr.split(":").map(Number), t = new Date(base);
+  t.setHours(h, m, 0, 0);
+  if (t <= base) t.setDate(t.getDate() + 1);
+  return t;
+}
+function renderWakeCard(a, animate){
+  const base = a ? new Date(a.start) : new Date();
+  const lbl = document.getElementById("sWakeLbl"), big = document.getElementById("sWakeTime"), sub = document.getElementById("sWakeSub");
+  const alarm = document.getElementById("sAlarm"), card = document.getElementById("sWakeAt");
+  card.classList.toggle("alarm", wakeMode === "alarm");
+  if (document.activeElement !== alarm) alarm.value = alarmTime;
+  alarm.hidden = wakeMode !== "alarm";
+  if (wakeMode === "8h"){
+    const w = new Date(base.getTime() + SLEEP_GOAL * 60000);
+    lbl.textContent = a ? "You’ll reach 8 hours at" : "Go to sleep now and wake up at";
+    big.textContent = tstr(w.getHours() * 60 + w.getMinutes());
+    sub.textContent = a ? "Tap to see your alarm instead" : "to get 8 hours · tap for your alarm";
+  } else {
+    const mins = Math.round((nextAt(base, alarmTime) - base) / 60000);
+    lbl.textContent = a ? "By your alarm at" : "Sleep now until";
+    big.textContent = minsTxt(mins);
+    sub.textContent = a ? "you’ll have slept this long · tap for 8 hours" : "of sleep · tap for 8 hours";
+  }
+  if (animate) [lbl, big, sub].forEach(el => { el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap"); });
+}
+function toggleWakeMode(){
+  wakeMode = wakeMode === "8h" ? "alarm" : "8h";
+  try { localStorage.setItem("gymlog.wakemode", wakeMode); } catch(e){}
+  renderWakeCard(sActive(), true);
+}
+document.getElementById("sWakeAt").addEventListener("click", e => { if (!e.target.closest(".swa-alarm")) toggleWakeMode(); });
+document.getElementById("sWakeAt").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.id === "sWakeAt"){ e.preventDefault(); toggleWakeMode(); } });
+["input", "change"].forEach(ev => document.getElementById("sAlarm").addEventListener(ev, e => {
+  if (!/^\d\d:\d\d$/.test(e.target.value)) return;
+  alarmTime = e.target.value;
+  try { localStorage.setItem("gymlog.alarm", alarmTime); } catch(err){}
+  renderWakeCard(sActive());
+}));
 function renderBig(){
   const a = sActive(), btn = document.getElementById("sBig");
   const ic = document.getElementById("sBigIc");
@@ -1974,13 +2065,7 @@ function renderBig(){
   }
   bigState = !!a;
   btn.classList.toggle("on", !!a);
-  // when to wake up for 8 hours
-  {
-    const base = a ? new Date(a.start) : new Date(), w = new Date(base.getTime() + SLEEP_GOAL * 60000);
-    document.getElementById("sWakeLbl").textContent = a ? "You’ll reach 8 hours at" : "Go to sleep now and wake up at";
-    document.getElementById("sWakeTime").textContent = tstr(w.getHours() * 60 + w.getMinutes());
-    document.getElementById("sWakeSub").textContent = a ? "Set your alarm for this time" : "to get 8 hours of sleep";
-  }
+  renderWakeCard(a);
   document.getElementById("sCancel").hidden = !a;
   if (a){
     const st = new Date(a.start), mins = Math.max(0, Math.floor((Date.now() - st) / 60000));
