@@ -664,7 +664,17 @@ main{position:relative;z-index:0;isolation:isolate}
 .swa-dots i{width:6px;height:6px;border-radius:3px;background:color-mix(in srgb,var(--sleep) 30%,transparent);transition:background-color .3s,height .3s}
 .swa-dots i:first-child,.swakeat.alarm .swa-dots i:last-child{height:14px;background:var(--sleep)}
 .swakeat.alarm .swa-dots i:first-child{height:6px;background:color-mix(in srgb,var(--sleep) 30%,transparent)}
-.swakeat .swap{animation:textSwap .45s cubic-bezier(.25,1,.5,1)}
+.swa-txt{display:grid;flex:1;min-width:0}
+.swa-p{grid-area:1/1;display:flex;flex-direction:column;justify-content:center;line-height:1.2;min-width:0;
+  transition:opacity .32s ease,transform .5s cubic-bezier(.25,1,.5,1);will-change:opacity,transform}
+.swa-p small{color:var(--muted);font-size:.8rem}
+.swa-p b{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:800;font-size:2rem;line-height:1.05;color:var(--sleep);font-variant-numeric:tabular-nums}
+.swa-p.pa{opacity:0;transform:translateX(18px);pointer-events:none}
+.swakeat.alarm .swa-p.p8{opacity:0;transform:translateX(-18px);pointer-events:none}
+.swakeat.alarm .swa-p.pa{opacity:1;transform:none;pointer-events:auto}
+.swa-ic.ring svg{animation:ringBell .6s cubic-bezier(.25,1,.5,1)}
+@keyframes ringBell{0%{transform:rotate(0)}20%{transform:rotate(-16deg)}40%{transform:rotate(13deg)}60%{transform:rotate(-8deg)}80%{transform:rotate(4deg)}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){.swa-p{transition:opacity .15s}.swa-p.pa,.swakeat.alarm .swa-p.p8{transform:none}.swa-ic.ring svg{animation:none}}
 </style>
 </head>
 <body>
@@ -813,7 +823,10 @@ main{position:relative;z-index:0;isolation:isolate}
       </button>
       <div class="swakeat" id="sWakeAt" role="button" tabindex="0" aria-label="Switch between 8 hours and your alarm">
         <span class="swa-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.2 2.2M4.5 4.5l3 -2.2M19.5 4.5l-3-2.2M6.5 19.5L5 21.5M17.5 19.5L19 21.5"/></svg></span>
-        <span class="swa-txt"><small class="swa-l"><span id="sWakeLbl">Go to sleep now and wake up at</span><input type="time" id="sAlarm" class="swa-alarm" aria-label="Alarm time" hidden></small><b id="sWakeTime">--:--</b><small id="sWakeSub">to get 8 hours of sleep</small></span>
+        <span class="swa-txt">
+          <span class="swa-p p8"><small id="s8Lbl">Go to sleep now and wake up at</small><b id="s8Big">--:--</b><small id="s8Sub">to get 8 hours of sleep</small></span>
+          <span class="swa-p pa" aria-hidden="true"><small class="swa-l"><span id="saLbl">Sleep now until</span><input type="time" id="sAlarm" class="swa-alarm" aria-label="Alarm time" tabindex="-1"></small><b id="saBig">–</b><small id="saSub">of sleep</small></span>
+        </span>
         <span class="swa-dots" aria-hidden="true"><i></i><i></i></span>
       </div>
       <p class="slabel" id="sBigMsg"></p>
@@ -2025,23 +2038,24 @@ function nextAt(base, hhmmStr){
 }
 function renderWakeCard(a, animate){
   const base = a ? new Date(a.start) : new Date();
-  const lbl = document.getElementById("sWakeLbl"), big = document.getElementById("sWakeTime"), sub = document.getElementById("sWakeSub");
-  const alarm = document.getElementById("sAlarm"), card = document.getElementById("sWakeAt");
-  card.classList.toggle("alarm", wakeMode === "alarm");
+  const card = document.getElementById("sWakeAt"), alarm = document.getElementById("sAlarm");
+  // 8-hour panel
+  const w = new Date(base.getTime() + SLEEP_GOAL * 60000);
+  document.getElementById("s8Lbl").textContent = a ? "You’ll reach 8 hours at" : "Go to sleep now and wake up at";
+  document.getElementById("s8Big").textContent = tstr(w.getHours() * 60 + w.getMinutes());
+  document.getElementById("s8Sub").textContent = a ? "tap to see your alarm" : "to get 8 hours · tap for your alarm";
+  // alarm panel
   if (document.activeElement !== alarm) alarm.value = alarmTime;
-  alarm.hidden = wakeMode !== "alarm";
-  if (wakeMode === "8h"){
-    const w = new Date(base.getTime() + SLEEP_GOAL * 60000);
-    lbl.textContent = a ? "You’ll reach 8 hours at" : "Go to sleep now and wake up at";
-    big.textContent = tstr(w.getHours() * 60 + w.getMinutes());
-    sub.textContent = a ? "Tap to see your alarm instead" : "to get 8 hours · tap for your alarm";
-  } else {
-    const mins = Math.round((nextAt(base, alarmTime) - base) / 60000);
-    lbl.textContent = a ? "By your alarm at" : "Sleep now until";
-    big.textContent = minsTxt(mins);
-    sub.textContent = a ? "you’ll have slept this long · tap for 8 hours" : "of sleep · tap for 8 hours";
-  }
-  if (animate) [lbl, big, sub].forEach(el => { el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap"); });
+  document.getElementById("saLbl").textContent = a ? "By your alarm at" : "Sleep now until";
+  document.getElementById("saBig").textContent = minsTxt(Math.round((nextAt(base, alarmTime) - base) / 60000));
+  document.getElementById("saSub").textContent = a ? "you’ll have slept this long · tap for 8 hours" : "of sleep · tap for 8 hours";
+  // which one is showing
+  const on = wakeMode === "alarm";
+  card.classList.toggle("alarm", on);
+  card.querySelector(".p8").setAttribute("aria-hidden", on);
+  card.querySelector(".pa").setAttribute("aria-hidden", !on);
+  alarm.tabIndex = on ? 0 : -1;
+  if (animate){ const ic = card.querySelector(".swa-ic"); ic.classList.remove("ring"); void ic.offsetWidth; ic.classList.add("ring"); }
 }
 function toggleWakeMode(){
   wakeMode = wakeMode === "8h" ? "alarm" : "8h";
